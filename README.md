@@ -1,6 +1,6 @@
 # Telco Customer Churn Analysis
 
-**IBM Watson Dataset** · EDA + Logistic Regression · Python
+**IBM Watson Dataset** · EDA + Logistic Regression + Random Forest · Python
 
 ---
 
@@ -12,11 +12,13 @@ The dataset is IBM's Telco churn dataset: 7,043 customers, 21 features, binary c
 
 ## What's in the notebook
 
-The analysis runs in two parts:
+The analysis runs in three parts:
 
 **Part 1 — EDA.** Before touching any model, I wanted to understand the shape of the problem. Who actually churns? When? What do they have in common? Most of the useful findings came from this phase.
 
-**Part 2 — Modelling.** Logistic regression as a first pass — interpretable enough that you can explain a prediction to a non-technical stakeholder, which matters in practice. AUC came out at **0.84** without any hyperparameter tuning.
+**Part 2 — Logistic regression.** A first pass, interpretable enough that you can explain a prediction to a non-technical stakeholder, which matters in practice. AUC came out at **0.8398** without any hyperparameter tuning.
+
+**Part 3 — Random Forest.** A check on whether the linear model was leaving anything on the table. On the same split and seed, a depth-constrained forest reaches **0.8449**. A real but small win, and the two models agree on which features matter.
 
 ---
 
@@ -59,6 +61,20 @@ ROC-AUC: 0.84
 
 Recall of 0.80 on churners means the model catches 4 in 5 actual churners — which is what matters if you're using this to prioritize a retention team's outreach list.
 
+**Random Forest comparison.** 300 trees, balanced class weights, `max_depth=8`, `min_samples_leaf=20`, fitted on the identical train/test split (`random_state=42`, stratified):
+
+| | Logistic Regression | Random Forest |
+|---|---|---|
+| ROC-AUC (test) | 0.8398 | **0.8449** |
+| ROC-AUC (5-fold CV) | 0.8439 ± 0.0146 | **0.8469 ± 0.0125** |
+| Recall, churn | 0.80 | 0.80 |
+| Precision, churn | 0.51 | 0.52 |
+| High-risk tier capture | 266 / 374 (71.1%) | 260 / 374 (69.5%) |
+
+Three things worth saying plainly about that table. The forest wins by 0.005 AUC, which is small enough that I would not claim it as a meaningful improvement. Left unconstrained, the forest is actually *worse* (0.8228) because it memorizes the training set, so the constraints are doing the work, not the algorithm. And the forest's high-risk tier catches fewer churners than the logistic model's, because it is a smaller tier.
+
+My read: ship the logistic model. A 0.005 gain does not pay for losing the ability to tell a retention team why a specific customer was flagged. The forest earns its place as a check that confirms there is no large non-linear structure the simpler model is missing.
+
 **Top features by coefficient magnitude:**
 1. Tenure (↓ churn risk — strongest predictor)
 2. Monthly charges (↑ churn risk)
@@ -79,7 +95,9 @@ Note that the tier capture (71%, or 266 of 374) and the classifier recall (0.80)
 
 ## What I'd do next
 
-The logistic regression is a solid baseline but it has limits — it assumes linear relationships between features and churn probability, which probably isn't true for something like monthly charges. Next step would be XGBoost or LightGBM, plus SHAP values to explain individual predictions rather than just average feature importance.
+The Random Forest answered my first question, which was whether the linear assumption was costing me much. It isn't. That makes gradient boosting (XGBoost or LightGBM) less interesting than I expected, though still worth trying, since boosting and bagging fail differently.
+
+What I would actually reach for next is SHAP values, to explain individual predictions rather than average feature importance. Mean decrease in impurity, which is what the forest's importances use, is biased toward high-cardinality features and tells you nothing about direction. Permutation importance would be a cheaper first fix.
 
 I'd also want to build segment-level models — fiber vs. DSL customers probably have very different churn dynamics and a single model averaging over both might be missing something.
 
@@ -89,6 +107,7 @@ I'd also want to build segment-level models — fiber vs. DSL customers probably
 ```
 ├── Telco_Customer_Churn_Analysis.ipynb   # Full analysis with outputs
 ├── WA_Fn-UseC_-Telco-Customer-Churn.csv  # Source data (IBM Watson / Kaggle)
+├── model_comparison.png                  # ROC curves and RF feature importances
 └── README.md
 ```
 
